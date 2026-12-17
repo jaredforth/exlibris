@@ -315,6 +315,8 @@ enum Cmd {
         #[arg(long, value_parser = parse_date)]
         date: Option<String>,
     },
+    /// List shelves with book counts
+    Shelves,
     /// Move a book to another shelf
     Shelve {
         query: String,
@@ -369,6 +371,7 @@ fn run(cli: Cli, net: &dyn Net, out: &mut dyn Write) -> Res<()> {
         Cmd::Add { query, shelf } => add(&csv, &query, &shelf, net, out),
         Cmd::Rate { query, stars } => rate(&csv, &query, stars, out),
         Cmd::Finish { query, rating, date } => finish(&csv, &query, rating, date, out),
+        Cmd::Shelves => shelves(&csv, net, out),
         Cmd::Shelve { query, shelf } => shelve(&csv, &query, &shelf, out),
         Cmd::Unshelve { query, shelf } => unshelve(&csv, &query, &shelf, out),
         Cmd::Rm { query } => rm(&csv, &query, out),
@@ -395,6 +398,22 @@ fn list(csv: &Option<String>, shelf: Option<String>, year: Option<u32>, rating: 
         .filter(|b| rating.is_none_or(|r| b.rating == Some(r)))
         .collect();
     print_books(out, &books)
+}
+
+fn shelves(csv: &Option<String>, net: &dyn Net, out: &mut dyn Write) -> Res<()> {
+    let books = load(csv, net)?;
+    let mut names: Vec<String> = SHELVES.iter().map(|s| s.to_string()).collect();
+    for b in &books {
+        for s in b.shelves.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if !names.iter().any(|n| n == s) {
+                names.push(s.to_string());
+            }
+        }
+    }
+    for n in names {
+        writeln!(out, "{:>4}  {n}", books.iter().filter(|b| b.on_shelf(&n)).count())?;
+    }
+    Ok(())
 }
 
 fn find(csv: &Option<String>, query: &str, net: &dyn Net, out: &mut dyn Write) -> Res<()> {

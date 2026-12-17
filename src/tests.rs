@@ -434,6 +434,13 @@ fn unshelve_removes_custom_shelf() {
 }
 
 #[test]
+fn shelves_lists_counts() {
+    let p = lib();
+    let o = ok(&["--csv", &p, "shelves"], &Fake::none());
+    assert!(o.contains("to-read") && o.contains("favs") && o.contains("sci-fi"), "{o}");
+}
+
+#[test]
 fn rm_deletes_a_book() {
     let p = lib();
     assert_eq!(ok(&["--csv", &p, "rm", "martian"], &Fake::none()), "The Martian: deleted\n");

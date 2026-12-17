@@ -70,6 +70,7 @@ Every command takes `--csv <file or URL>` (or reads `GOODREADS_CSV`).
 | Command | What it does |
 |---|---|
 | `list [--shelf S] [--year Y] [--rating N]` | List books. Shelves are `read`, `to-read`, `currently-reading`, or any custom shelf. |
+| `shelves` | List every shelf with its book count. |
 | `find <query>` | Search your library by title or author, ignoring case. |
 | `stats [--year Y]` | Books and pages per year, average rating, top authors. |
 | `site [--out DIR] [--title T]` | Write a static page to `DIR/index.html` (default `site/`). |
