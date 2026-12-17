@@ -2,6 +2,11 @@
 name = "exlibris"
 version = "0.1.0"
 edition = "2021"
+description = "Your reading library as a plain CSV: a CLI to edit it, a static-site generator to share it, Open Library for book data"
+readme = "README.md"
+repository = "https://github.com/jaredforth/exlibris"
+keywords = ["books", "goodreads", "csv", "cli", "static-site"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
