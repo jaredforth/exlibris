@@ -425,6 +425,23 @@ fn shelve_moves_books() {
 }
 
 #[test]
+fn unshelve_removes_custom_shelf() {
+    let p = lib();
+    assert_eq!(ok(&["--csv", &p, "unshelve", "dune", "favs"], &Fake::none()), "Dune: removed from favs\n");
+    assert_eq!(Table::open(Path::new(&p), false).unwrap().get(0, "Bookshelves"), "sci-fi");
+    assert!(fails(&["--csv", &p, "unshelve", "dune", "favs"], &Fake::none()).contains("not on shelf"));
+    assert_eq!(cli(&["--csv", &p, "unshelve", "dune", "read"], &Fake::none()).0, 2);
+}
+
+#[test]
+fn rm_deletes_a_book() {
+    let p = lib();
+    assert_eq!(ok(&["--csv", &p, "rm", "martian"], &Fake::none()), "The Martian: deleted\n");
+    assert_eq!(Table::open(Path::new(&p), false).unwrap().rows.len(), 4);
+    assert!(fails(&["--csv", &p, "rm", "martian"], &Fake::none()).contains("no book matches"));
+}
+
+#[test]
 fn write_commands_keep_every_other_column() {
     let p = lib();
     let before = Table::open(Path::new(&p), false).unwrap();

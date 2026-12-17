@@ -321,6 +321,14 @@ enum Cmd {
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(["to-read", "currently-reading"]))]
         shelf: String,
     },
+    /// Remove a book from a custom shelf (read/to-read/currently-reading: use `shelve` to move it)
+    Unshelve {
+        query: String,
+        #[arg(value_parser = |s: &str| if SHELVES.contains(&s) { Err("main shelves are exclusive, use `shelve` to move the book".to_string()) } else { Ok(s.to_string()) })]
+        shelf: String,
+    },
+    /// Delete a book from the CSV
+    Rm { query: String },
     /// Search Open Library
     Search { query: String },
     /// Look up an ISBN on Open Library
@@ -362,6 +370,8 @@ fn run(cli: Cli, net: &dyn Net, out: &mut dyn Write) -> Res<()> {
         Cmd::Rate { query, stars } => rate(&csv, &query, stars, out),
         Cmd::Finish { query, rating, date } => finish(&csv, &query, rating, date, out),
         Cmd::Shelve { query, shelf } => shelve(&csv, &query, &shelf, out),
+        Cmd::Unshelve { query, shelf } => unshelve(&csv, &query, &shelf, out),
+        Cmd::Rm { query } => rm(&csv, &query, out),
         Cmd::Search { query } => search(&csv, &query, net, out),
         Cmd::Isbn { isbn } => lookup(&isbn, net, out),
     }
@@ -550,6 +560,32 @@ fn shelve(csv: &Option<String>, query: &str, shelf: &str, out: &mut dyn Write) -
     t.set(i, "Exclusive Shelf", shelf);
     t.save(&path)?;
     writeln!(out, "{}: moved to {shelf}", t.get(i, "Title"))?;
+    Ok(())
+}
+
+fn unshelve(csv: &Option<String>, query: &str, shelf: &str, out: &mut dyn Write) -> Res<()> {
+    let path = local(csv)?;
+    let mut t = Table::open(&path, false)?;
+    let i = t.pick(query)?;
+    let all = t.get(i, "Bookshelves").to_string();
+    let kept: Vec<&str> = all.split(',').map(str::trim).filter(|x| !x.is_empty() && *x != shelf).collect();
+    if kept.len() == all.split(',').map(str::trim).filter(|x| !x.is_empty()).count() {
+        return Err(format!("{}: not on shelf {shelf}", t.get(i, "Title")).into());
+    }
+    t.set(i, "Bookshelves", &kept.join(", "));
+    t.save(&path)?;
+    writeln!(out, "{}: removed from {shelf}", t.get(i, "Title"))?;
+    Ok(())
+}
+
+fn rm(csv: &Option<String>, query: &str, out: &mut dyn Write) -> Res<()> {
+    let path = local(csv)?;
+    let mut t = Table::open(&path, false)?;
+    let i = t.pick(query)?;
+    let title = t.get(i, "Title").to_string();
+    t.rows.remove(i);
+    t.save(&path)?;
+    writeln!(out, "{title}: deleted")?;
     Ok(())
 }
 
