@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="t">
+  <title id="t">exlibris</title>
+  <rect width="256" height="256" rx="48" fill="#1f4d3a"/>
+  <rect x="14" y="14" width="228" height="228" rx="36" fill="none" stroke="#c9a227" stroke-width="3"/>
+  <!-- open book -->
+  <path d="M128 100C108 86 78 84 54 92V176C78 168 108 170 128 184Z" fill="#f4ecd8"/>
+  <path d="M128 100C148 86 178 84 202 92V176C178 168 148 170 128 184Z" fill="#e3d7b4"/>
+  <path d="M128 100V184" stroke="#1f4d3a" stroke-width="3"/>
+  <!-- text lines on the pages -->
+  <g stroke="#1f4d3a" stroke-width="3" stroke-linecap="round" opacity=".55">
+    <path d="M70 110C84 106 98 107 112 113M70 124C84 120 98 121 112 127M70 138C84 134 98 135 112 141"/>
+    <path d="M144 113C158 107 172 106 186 110M144 127C158 121 172 120 186 124M144 141C158 135 172 134 186 138"/>
+  </g>
+  <!-- bookmark ribbon -->
+  <path d="M158 90V150L168 140L178 150V88Z" fill="#c9a227"/>
+  <!-- ornament -->
+  <path d="M128 48L136 60L128 72L120 60Z" fill="#c9a227"/>
+  <path d="M84 208H172" stroke="#c9a227" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="128" cy="208" r="4" fill="#1f4d3a" stroke="#c9a227" stroke-width="3"/>
+</svg>
