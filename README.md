@@ -5,6 +5,10 @@
 <h1 align="center">exlibris</h1>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/coverage-100%25-brightgreen" alt="100% test coverage (cargo tarpaulin)">
+</p>
+
+<p align="center">
   Your reading library as a plain CSV file, with a command line to edit it<br>
   and a one-file static site to share it.
 </p>

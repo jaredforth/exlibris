@@ -87,7 +87,7 @@ impl Net for Fake {
 fn cli(args: &[&str], net: &Fake) -> (i32, String, String) {
     let (mut out, mut err) = (vec![], vec![]);
     let argv = std::iter::once("exlibris").chain(args.iter().copied());
-    let code = main_with(argv, net, &mut out, &mut err);
+    let code = main_with(argv.map(Into::into).collect(), net, &mut out, &mut err);
     (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
 }
 
@@ -519,7 +519,7 @@ impl Write for ClosedPipe {
 fn a_closed_pipe_is_not_an_error() {
     let p = lib();
     let mut err = vec![];
-    let code = main_with(["exlibris", "--csv", p.as_str(), "list"], &Fake::none(), &mut ClosedPipe, &mut err);
+    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut ClosedPipe, &mut err);
     assert_eq!((code, err.len()), (0, 0));
     ClosedPipe.flush().unwrap();
     // Any other write error is reported.
@@ -532,7 +532,7 @@ fn a_closed_pipe_is_not_an_error() {
             Ok(())
         }
     }
-    let code = main_with(["exlibris", "--csv", p.as_str(), "list"], &Fake::none(), &mut Full, &mut err);
+    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut Full, &mut err);
     assert_eq!(code, 1);
     assert!(String::from_utf8(err).unwrap().contains("disk full"));
     Full.flush().unwrap();
@@ -620,7 +620,7 @@ fn a_failing_stdout_is_reported_by_every_command() {
             let mut args = vec!["exlibris", "--csv", &p];
             args.extend(&cmds[k]);
             let mut err = vec![];
-            match main_with(args, &net, &mut FailAfter(n), &mut err) {
+            match main_with(args.into_iter().map(Into::into).collect(), &net, &mut FailAfter(n), &mut err) {
                 0 => break, // enough writes allowed: the command finished
                 code => assert_eq!((code, String::from_utf8(err).unwrap().contains("closed")), (1, true), "command {k}, n {n}"),
             }
@@ -659,7 +659,7 @@ fn saving_failures_leave_the_library_alone() {
     fs::create_dir(Path::new(&p).with_extension("csv.tmp")).unwrap();
     let before = read(&p);
     let net = Fake::json(gibson());
-    for args in [&["add", "neuromancer"][..], &["rate", "martian", "4"], &["finish", "martian"], &["shelve", "piranesi", "to-read"]] {
+    for args in [&["add", "neuromancer"][..], &["rate", "martian", "4"], &["finish", "martian"], &["shelve", "piranesi", "to-read"], &["unshelve", "dune", "favs"], &["rm", "martian"]] {
         let mut a = vec!["--csv", p.as_str()];
         a.extend(args);
         assert!(fails(&a, &net).contains("books.csv"), "{args:?}");

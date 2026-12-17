@@ -144,8 +144,7 @@ impl Table {
 
     fn write_via(&self, tmp: &Path, path: &Path) -> Res<()> {
         let mut w = csv::Writer::from_path(tmp)?;
-        w.write_record(&self.headers)?;
-        for r in &self.rows {
+        for r in std::iter::once(&self.headers).chain(&self.rows) {
             w.write_record(r)?;
         }
         w.flush()?;
@@ -338,10 +337,7 @@ enum Cmd {
 }
 
 /// Parses `args`, runs the command, and returns the process exit code.
-pub fn main_with<I, T>(args: I, net: &dyn Net, out: &mut dyn Write, err: &mut dyn Write) -> i32
-where
-    I: IntoIterator<Item = T>,
-    T: Into<std::ffi::OsString> + Clone,
+pub fn main_with(args: Vec<std::ffi::OsString>, net: &dyn Net, out: &mut dyn Write, err: &mut dyn Write) -> i32
 {
     let cli = match Cli::try_parse_from(args) {
         Ok(c) => c,
