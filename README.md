@@ -29,9 +29,7 @@ share with other people is a static `index.html` you can host anywhere.
 You need a [Rust toolchain](https://rustup.rs).
 
 ```sh
-git clone git@github.com:jaredforth/exlibris.git
-cd exlibris
-cargo install --path .
+cargo install exlibris
 ```
 
 This puts an `exlibris` binary in `~/.cargo/bin`. If you'd rather type less, add
@@ -50,7 +48,7 @@ This puts an `exlibris` binary in `~/.cargo/bin`. If you'd rather type less, add
 
    ```text
    $ exlibris --csv books.csv
-   exlibris 0.1.0 (books.csv)
+   exlibris 0.1.1 (books.csv)
    Type `help` for commands, `quit` to leave.
    exlibris> list --shelf read
    Dune                                          Frank Herbert            ★★★★★ 2023/04/09
