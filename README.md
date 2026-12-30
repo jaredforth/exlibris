@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Your reading library as a plain CSV file, with a command line to edit it<br>
+  Your reading library as a plain CSV file, with an interactive prompt to edit it<br>
   and a one-file static site to share it.
 </p>
 
@@ -20,7 +20,7 @@ share with other people is a static `index.html` you can host anywhere.
 
 - **Your data stays yours.** One CSV file, no account, no login, no database.
 - **Reads Goodreads exports as they are**, and keeps every column when it writes, so the file stays in the Goodreads format.
-- **Edit from the terminal:** add books by ISBN or title, rate them, mark them finished, move them between shelves.
+- **Edit at a prompt:** run `exlibris` and add books by ISBN or title, rate them, mark them finished, move them between shelves.
 - **Publish a shelf:** generate a single self-contained HTML page with cover art, no JavaScript and automatic dark mode.
 - **Works on a hosted CSV:** read commands accept a URL, so the file on your website is the source of truth.
 
@@ -49,13 +49,16 @@ This puts an `exlibris` binary in `~/.cargo/bin`. If you'd rather type less, add
 3. Look around:
 
    ```text
-   $ exlibris --csv books.csv list --shelf read
+   $ exlibris --csv books.csv
+   exlibris 0.1.0 (books.csv)
+   Type `help` for commands, `quit` to leave.
+   exlibris> list --shelf read
    Dune                                          Frank Herbert            ★★★★★ 2023/04/09
    Children of Dune                              Frank Herbert            ★★★★  2024/02/11
    The Martian                                   Andy Weir                ★★★★  2022/08/30
    3 books
 
-   $ exlibris --csv books.csv stats
+   exlibris> stats
    2022        1 books     369 pages
    2023        1 books     604 pages
    2024        1 books     444 pages
@@ -65,11 +68,17 @@ This puts an `exlibris` binary in `~/.cargo/bin`. If you'd rather type less, add
        1  Andy Weir
    ```
 
-No Goodreads export? `exlibris --csv books.csv add <isbn or title>` creates a new library file for you.
+No Goodreads export? Run `exlibris --csv books.csv` and `add <isbn or title>`: it creates the file for you.
 
 ## Commands
 
-Every command takes `--csv <file or URL>` (or reads `GOODREADS_CSV`).
+`exlibris` with no command starts a session on the library given by `--csv <file or URL>` (or
+`GOODREADS_CSV`). Type one command per line; `help` lists them, the up arrow recalls earlier lines,
+and `quit` or Ctrl-D leaves. Every change is saved as soon as the command finishes. Titles need no
+quotes: `rate dune messiah 5` works. Quote option values with spaces: `list --shelf "my shelf"`.
+
+For scripts, put a command after `exlibris` to run just that one and exit:
+`exlibris --csv books.csv rate "dune messiah" 5`. Here your shell splits the words, so quote titles.
 
 | Command | What it does |
 |---|---|
@@ -82,10 +91,12 @@ Every command takes `--csv <file or URL>` (or reads `GOODREADS_CSV`).
 | `rate <query> <0-5>` | Set a rating. `0` clears it. |
 | `finish <query> [--rating N] [--date YYYY/MM/DD]` | Mark a book read. The date defaults to today (UTC). |
 | `shelve <query> <to-read\|currently-reading>` | Move a book to another shelf. |
+| `unshelve <query> <shelf>` | Take a book off a custom shelf. |
+| `rm <query>` | Delete a book from your CSV. |
 | `search <query>` | Search Open Library. Books already in your library get a ✓. |
 | `isbn <isbn>` | Show a book's details from Open Library. |
 
-**Write commands** (`add`, `rate`, `finish`, `shelve`) need a local file. They refuse a URL
+**Write commands** (`add`, `rate`, `finish`, `shelve`, `unshelve`, `rm`) need a local file. They refuse a URL
 because they can't write to your website; edit the local copy, then upload it. Their `<query>`
 matches a title, an author or an ISBN, and must match exactly one book. If it matches several,
 exlibris lists them and changes nothing, so be more specific. An exact title wins over a longer one
@@ -136,8 +147,8 @@ LLVM 21's tools):
 cargo llvm-cov --ignore-filename-regex '(main|tests)\.rs' --fail-under-lines 100
 ```
 
-All the logic lives in `src/lib.rs`, so it can be tested. `src/main.rs` is a three-line wrapper
-that connects the real network and stdout, which is why the report leaves it out. The few regions
+All the logic lives in `src/lib.rs`, so it can be tested. `src/main.rs` is a small wrapper
+that connects the real network, stdout and line editor, which is why the report leaves it out. The few regions
 the tests can't reach are error branches for failures that unit tests can't cause, such as a full
 disk while writing.
 

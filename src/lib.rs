@@ -1,7 +1,7 @@
 //! exlibris: your reading library as a CSV file, plus a static-site generator.
 //!
 //! All logic lives here so it can be unit-tested; `main.rs` only wires up the
-//! real network and the real stdout.
+//! real network, the real stdout and the line editor.
 
 use clap::{Parser, Subcommand};
 use serde::Deserialize;
@@ -20,6 +20,9 @@ use std::{
 mod tests;
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
+
+/// Where the interactive session gets its lines; `None` ends it.
+pub type Lines<'a> = &'a mut dyn FnMut() -> Res<Option<String>>;
 
 const OPEN_LIBRARY: &str = "https://openlibrary.org";
 const SHELVES: [&str; 3] = ["to-read", "currently-reading", "read"];
@@ -264,6 +267,15 @@ pub struct Cli {
     /// Library CSV: a file path or an http(s) URL
     #[arg(long, env = "GOODREADS_CSV", global = true)]
     csv: Option<String>,
+    /// Leave it out to start an interactive session
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+// One line of an interactive session: a command without the program name.
+#[derive(Parser)]
+#[command(multicall = true, after_help = "Type `quit` or press Ctrl-D to leave.")]
+struct Line {
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -336,9 +348,8 @@ enum Cmd {
     Isbn { isbn: String },
 }
 
-/// Parses `args`, runs the command, and returns the process exit code.
-pub fn main_with(args: Vec<std::ffi::OsString>, net: &dyn Net, out: &mut dyn Write, err: &mut dyn Write) -> i32
-{
+/// Parses `args`, runs the command (or a session if there is none), and returns the process exit code.
+pub fn main_with(args: Vec<std::ffi::OsString>, net: &dyn Net, lines: Lines, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let cli = match Cli::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
@@ -346,10 +357,14 @@ pub fn main_with(args: Vec<std::ffi::OsString>, net: &dyn Net, out: &mut dyn Wri
             return e.exit_code();
         }
     };
-    match run(cli, net, out) {
+    let result = match cli.cmd {
+        Some(cmd) => run(&cli.csv, cmd, net, out),
+        None => repl(&cli.csv, net, lines, out, err),
+    };
+    match result {
         Ok(()) => 0,
         // `exlibris list | head` closes the pipe early; that's not an error.
-        Err(e) if e.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe) => 0,
+        Err(e) if is_closed_pipe(&*e) => 0,
         Err(e) => {
             let _ = writeln!(err, "exlibris: {e}");
             1
@@ -357,21 +372,84 @@ pub fn main_with(args: Vec<std::ffi::OsString>, net: &dyn Net, out: &mut dyn Wri
     }
 }
 
-fn run(cli: Cli, net: &dyn Net, out: &mut dyn Write) -> Res<()> {
-    let csv = cli.csv;
-    match cli.cmd {
-        Cmd::List { shelf, year, rating } => list(&csv, shelf, year, rating, net, out),
-        Cmd::Find { query } => find(&csv, &query, net, out),
-        Cmd::Stats { year } => stats(&csv, year, net, out),
-        Cmd::Site { out: dir, title } => site(&csv, &dir, &title, net, out),
-        Cmd::Add { query, shelf } => add(&csv, &query, &shelf, net, out),
-        Cmd::Rate { query, stars } => rate(&csv, &query, stars, out),
-        Cmd::Finish { query, rating, date } => finish(&csv, &query, rating, date, out),
-        Cmd::Shelves => shelves(&csv, net, out),
-        Cmd::Shelve { query, shelf } => shelve(&csv, &query, &shelf, out),
-        Cmd::Unshelve { query, shelf } => unshelve(&csv, &query, &shelf, out),
-        Cmd::Rm { query } => rm(&csv, &query, out),
-        Cmd::Search { query } => search(&csv, &query, net, out),
+fn is_closed_pipe(e: &(dyn Error + 'static)) -> bool {
+    e.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+}
+
+/// Runs one command per line until `quit` or the end of input. A failed command doesn't end the session.
+fn repl(csv: &Option<String>, net: &dyn Net, lines: Lines, out: &mut dyn Write, err: &mut dyn Write) -> Res<()> {
+    let lib = csv.as_deref().unwrap_or("no library, restart with --csv <file>");
+    writeln!(out, "exlibris {} ({lib})\nType `help` for commands, `quit` to leave.", env!("CARGO_PKG_VERSION"))?;
+    while let Some(line) = lines()? {
+        let words = match words(&line) {
+            Ok(w) => w,
+            Err(e) => {
+                writeln!(err, "{e}")?;
+                continue;
+            }
+        };
+        match words.first().map(String::as_str) {
+            None => continue,
+            Some("quit" | "exit") => break,
+            _ => {}
+        }
+        match Line::try_parse_from(words) {
+            Err(e) => e.print()?,
+            Ok(l) => match run(csv, l.cmd, net, out) {
+                Err(e) if is_closed_pipe(&*e) => return Err(e),
+                Err(e) => writeln!(err, "{e}")?,
+                Ok(()) => {}
+            },
+        }
+    }
+    Ok(())
+}
+
+/// Splits a session line into arguments. Double quotes group words; an apostrophe is just a letter
+/// (`find ender's game`). A query needs no quotes: `rate dune messiah 5` is `rate "dune messiah" 5`.
+fn words(line: &str) -> Res<Vec<String>> {
+    let mut words: Vec<String> = vec![];
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            c if c.is_whitespace() && !quoted => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    if quoted {
+        return Err("missing closing \"".into());
+    }
+    words.extend(word);
+    // The query runs up to the first --option, less the final argument these three commands take.
+    let end = words.iter().position(|w| w.starts_with("--")).unwrap_or(words.len());
+    let has_final = matches!(words.first().map(String::as_str), Some("rate" | "shelve" | "unshelve"));
+    let end = end - has_final as usize;
+    if end > 2 {
+        let query = words.drain(1..end).collect::<Vec<_>>().join(" ");
+        words.insert(1, query);
+    }
+    Ok(words)
+}
+
+fn run(csv: &Option<String>, cmd: Cmd, net: &dyn Net, out: &mut dyn Write) -> Res<()> {
+    match cmd {
+        Cmd::List { shelf, year, rating } => list(csv, shelf, year, rating, net, out),
+        Cmd::Find { query } => find(csv, &query, net, out),
+        Cmd::Stats { year } => stats(csv, year, net, out),
+        Cmd::Site { out: dir, title } => site(csv, &dir, &title, net, out),
+        Cmd::Add { query, shelf } => add(csv, &query, &shelf, net, out),
+        Cmd::Rate { query, stars } => rate(csv, &query, stars, out),
+        Cmd::Finish { query, rating, date } => finish(csv, &query, rating, date, out),
+        Cmd::Shelves => shelves(csv, net, out),
+        Cmd::Shelve { query, shelf } => shelve(csv, &query, &shelf, out),
+        Cmd::Unshelve { query, shelf } => unshelve(csv, &query, &shelf, out),
+        Cmd::Rm { query } => rm(csv, &query, out),
+        Cmd::Search { query } => search(csv, &query, net, out),
         Cmd::Isbn { isbn } => lookup(&isbn, net, out),
     }
 }

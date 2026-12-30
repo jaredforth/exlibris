@@ -87,7 +87,7 @@ impl Net for Fake {
 fn cli(args: &[&str], net: &Fake) -> (i32, String, String) {
     let (mut out, mut err) = (vec![], vec![]);
     let argv = std::iter::once("exlibris").chain(args.iter().copied());
-    let code = main_with(argv.map(Into::into).collect(), net, &mut out, &mut err);
+    let code = main_with(argv.map(Into::into).collect(), net, &mut || Ok(None), &mut out, &mut err);
     (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
 }
 
@@ -499,10 +499,75 @@ fn isbn_lookup() {
 
 #[test]
 fn argument_errors_and_help() {
-    assert_eq!(cli(&[], &Fake::none()).0, 2); // a subcommand is required
     assert_eq!(cli(&["--bogus"], &Fake::none()).0, 2);
     assert_eq!(cli(&["--help"], &Fake::none()).0, 0);
     assert_eq!(cli(&["--version"], &Fake::none()).0, 0);
+}
+
+// ----------------------------------------------------------------- session
+
+/// Runs a session over `input`; returns (exit code, stderr).
+fn session(csv: &str, input: &[&str], out: &mut dyn Write) -> (i32, String) {
+    let mut input = input.iter();
+    let mut err = vec![];
+    let args = ["exlibris", "--csv", csv].map(Into::into).to_vec();
+    let code = main_with(args, &Fake::none(), &mut || Ok(input.next().map(|l| l.to_string())), out, &mut err);
+    (code, String::from_utf8(err).unwrap())
+}
+
+#[test]
+fn session_words() {
+    for (line, expect) in [
+        ("", &[][..]),
+        ("  list  --shelf\t\"to read\" ", &["list", "--shelf", "to read"]),
+        ("find ender's game", &["find", "ender's game"]),
+        ("rate dune messiah 5", &["rate", "dune messiah", "5"]),
+        ("rate \"dune messiah\" 5", &["rate", "dune messiah", "5"]),
+        ("rate dune", &["rate", "dune"]),
+        ("rate", &["rate"]),
+        ("finish dune messiah --rating 4", &["finish", "dune messiah", "--rating", "4"]),
+        ("find \"\"", &["find", ""]),
+    ] {
+        assert_eq!(words(line).unwrap(), expect, "{line}");
+    }
+    assert!(words("find \"dune").err_str().contains("closing"));
+}
+
+#[test]
+fn session_runs_commands_until_quit() {
+    let p = lib();
+    let mut out = vec![];
+    let input = ["", "rate dune messiah 2", "find \"oops", "bogus", "rm zzz", "find messiah", "quit", "rm piranesi"];
+    let (code, err) = session(&p, &input, &mut out);
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0);
+    assert!(out.contains(&p) && out.contains("Dune Messiah: rated 2") && out.contains("★★ "), "{out}");
+    assert!(err.contains("closing") && err.contains("no book matches"), "{err}"); // and the session went on
+    assert!(read(&p).contains("Piranesi")); // nothing runs after quit
+}
+
+#[test]
+fn session_ends_at_end_of_input_or_a_closed_pipe() {
+    assert!(ok(&[], &Fake::none()).contains("--csv"));
+    // The greeting takes some writes; whichever write hits the closed pipe, the session stops quietly.
+    struct ClosesAfterGreeting(bool);
+    impl Write for ClosesAfterGreeting {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            if self.0 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.0 = b.ends_with(b"\n") && b.windows(5).any(|w| w == b"leave");
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let p = lib();
+    let mut out = ClosesAfterGreeting(false);
+    assert_eq!(session(&p, &["list", "rm piranesi"], &mut out), (0, String::new()));
+    assert!(out.0 && read(&p).contains("Piranesi"));
+    out.flush().unwrap();
 }
 
 struct ClosedPipe;
@@ -519,7 +584,7 @@ impl Write for ClosedPipe {
 fn a_closed_pipe_is_not_an_error() {
     let p = lib();
     let mut err = vec![];
-    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut ClosedPipe, &mut err);
+    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut || Ok(None), &mut ClosedPipe, &mut err);
     assert_eq!((code, err.len()), (0, 0));
     ClosedPipe.flush().unwrap();
     // Any other write error is reported.
@@ -532,7 +597,7 @@ fn a_closed_pipe_is_not_an_error() {
             Ok(())
         }
     }
-    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut Full, &mut err);
+    let code = main_with(["exlibris", "--csv", p.as_str(), "list"].map(Into::into).to_vec(), &Fake::none(), &mut || Ok(None), &mut Full, &mut err);
     assert_eq!(code, 1);
     assert!(String::from_utf8(err).unwrap().contains("disk full"));
     Full.flush().unwrap();
@@ -620,7 +685,7 @@ fn a_failing_stdout_is_reported_by_every_command() {
             let mut args = vec!["exlibris", "--csv", &p];
             args.extend(&cmds[k]);
             let mut err = vec![];
-            match main_with(args.into_iter().map(Into::into).collect(), &net, &mut FailAfter(n), &mut err) {
+            match main_with(args.into_iter().map(Into::into).collect(), &net, &mut || Ok(None), &mut FailAfter(n), &mut err) {
                 0 => break, // enough writes allowed: the command finished
                 code => assert_eq!((code, String::from_utf8(err).unwrap().contains("closed")), (1, true), "command {k}, n {n}"),
             }
